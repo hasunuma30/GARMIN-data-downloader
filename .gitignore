@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local VS Code settings and temporary files
+.vscode/
+.tmp/
+
+# Garmin authentication and exported personal activity data
+tokens/
+garmin_tokens.json
+garmin_activities.json
+garmin_activities.csv
+garmin_activities_for_chatgpt.md
+garmin_*_trend.png
+*.fit
+*.gpx
+*.tcx
+
+# Duplicate local README draft
+README0.md
