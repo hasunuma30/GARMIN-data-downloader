@@ -144,9 +144,9 @@ class App:
         self.show_distance_chart("フル相当", 40.5, 44.0, "garmin_full_marathon_trend.png")
 
     def show_10k_chart(self):
-        self.show_distance_chart("10〜11 km", 10.0, 11.0, "garmin_10k_trend.png")
+        self.show_distance_chart("10〜11 km", 10.0, 11.0, "garmin_10k_trend.png", pace_per_km=True)
 
-    def show_distance_chart(self, race_name: str, min_distance_km: float, max_distance_km: float, image_filename: str):
+    def show_distance_chart(self, race_name: str, min_distance_km: float, max_distance_km: float, image_filename: str, pace_per_km: bool = False):
         try:
             from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
             from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num
@@ -222,10 +222,17 @@ class App:
                 break
         rcParams["axes.unicode_minus"] = False
 
+        def graph_value(item):
+            return item[1] * 1000 / item[2] if pace_per_km else item[1]
+
+        def format_pace(seconds_per_km):
+            minutes, seconds = divmod(int(round(seconds_per_km)), 60)
+            return f"{minutes}:{seconds:02d}"
+
         figure = Figure(figsize=(10, 8.2), dpi=100, constrained_layout=True)
         axis_time, axis_hr, axis_stride = figure.subplots(3, 1, sharex=True, gridspec_kw={"height_ratios": [1.45, 1, 1]})
         dates = [item[0] for item in candidates]
-        times = [item[1] for item in candidates]
+        times = [graph_value(item) for item in candidates]
         axis_time.plot(dates, times, marker="o", markersize=5, linewidth=1.4, color="#1769aa", alpha=0.8, label="活動記録")
         axis_hr.plot(
             dates,
@@ -242,22 +249,26 @@ class App:
         best_by_year = {}
         for item in candidates:
             year = item[0].year
-            if year not in best_by_year or item[1] < best_by_year[year][1]:
+            if year not in best_by_year or graph_value(item) < graph_value(best_by_year[year]):
                 best_by_year[year] = item
         yearly_bests = list(best_by_year.values())
         axis_time.scatter(
             [item[0] for item in yearly_bests],
-            [item[1] for item in yearly_bests],
+            [graph_value(item) for item in yearly_bests],
             marker="*", s=100, color="#d35400", zorder=4, label="年ごとの最速記録",
         )
         for index, (day, seconds, distance, _name, _average_hr, _maximum_hr, _stride_cm) in enumerate(yearly_bests):
-            hrs, remainder = divmod(int(seconds), 3600)
-            mins, secs = divmod(remainder, 60)
-            label = f"{day:%m/%d}  {hrs}:{mins:02d}:{secs:02d}\n{distance / 1000:.2f} km"
+            if pace_per_km:
+                metric_text = f"{format_pace(graph_value(yearly_bests[index]))}/km"
+            else:
+                hrs, remainder = divmod(int(seconds), 3600)
+                mins, secs = divmod(remainder, 60)
+                metric_text = f"{hrs}:{mins:02d}:{secs:02d}"
+            label = f"{day:%m/%d}  {metric_text}\n{distance / 1000:.2f} km"
             vertical_offset = 18 if index % 2 == 0 else -38
             axis_time.annotate(
                 label,
-                (day, seconds),
+                (day, graph_value(yearly_bests[index])),
                 xytext=(0, vertical_offset),
                 textcoords="offset points",
                 ha="center",
@@ -266,10 +277,13 @@ class App:
                 bbox={"boxstyle": "round,pad=0.25", "fc": "white", "ec": "none", "alpha": 0.82},
                 arrowprops={"arrowstyle": "-", "color": "#d35400", "lw": 0.7},
             )
-        axis_time.set_title(f"{race_name}（{min_distance_km:g}〜{max_distance_km:g} km）のタイム・心拍・歩幅", pad=14)
-        axis_time.set_ylabel("タイム")
-        axis_time.yaxis.set_major_formatter(FuncFormatter(lambda value, _pos: f"{int(value // 3600)}:{int(value % 3600 // 60):02d}"))
-        axis_time.invert_yaxis()
+        axis_time.set_title(f"{race_name}（{min_distance_km:g}〜{max_distance_km:g} km）の" + ("平均ペース・心拍・歩幅" if pace_per_km else "タイム・心拍・歩幅"), pad=14)
+        axis_time.set_ylabel("平均ペース (分/km)" if pace_per_km else "タイム")
+        axis_time.yaxis.set_major_formatter(FuncFormatter((lambda value, _pos: format_pace(value)) if pace_per_km else (lambda value, _pos: f"{int(value // 3600)}:{int(value % 3600 // 60):02d}")))
+        if pace_per_km:
+            axis_time.set_yticks(range(0, 601, 60))
+        else:
+            axis_time.invert_yaxis()
         axis_time.grid(True, alpha=0.3)
         axis_time.legend(loc="best", frameon=False)
         axis_hr.set_ylabel("平均心拍 (bpm)")
@@ -282,7 +296,9 @@ class App:
         axis_stride.xaxis.set_major_formatter(ConciseDateFormatter(locator))
         for chart_axis in (axis_time, axis_hr, axis_stride):
             chart_axis.margins(x=0.08)
-        axis_time.margins(y=0.24)
+        axis_time.margins(y=0 if pace_per_km else 0.24)
+        if pace_per_km:
+            axis_time.set_ylim(0, 600)
         axis_hr.margins(y=0.12)
         axis_stride.margins(y=0.12)
 
@@ -296,7 +312,7 @@ class App:
 
         hover_boxes = {}
         metric_for_axis = {
-            axis_time: lambda item: item[1],
+            axis_time: graph_value,
             axis_hr: lambda item: item[4],
             axis_stride: lambda item: item[6],
         }
@@ -345,6 +361,8 @@ class App:
                 f"タイム  {hours}:{minutes:02d}:{secs:02d}",
                 f"距離  {distance / 1000:.2f} km",
             ]
+            if pace_per_km:
+                details.append(f"平均ペース  {format_pace(graph_value(selected))}/km")
             if isinstance(average_hr, (int, float)):
                 details.append(f"平均心拍  {average_hr:.0f} bpm")
             if isinstance(maximum_hr, (int, float)):
@@ -443,4 +461,7 @@ if __name__ == "__main__":
     window = Tk()
     App(window)
     window.mainloop()
+
+
+
 
